@@ -84,6 +84,19 @@ export interface DriveMediaItem {
   accountName: string;
 }
 
+export interface BackupHistoryEntry {
+  id: string;
+  name: string;
+  size: number;
+  kind: MediaKind;
+  accountEmail: string;
+  status: 'completed' | 'failed';
+  driveFileId?: string;
+  driveWebViewLink?: string;
+  errorMessage?: string;
+  timestamp: number;
+}
+
 export interface ConfirmState {
   title: string;
   description: string;

@@ -15,6 +15,7 @@ import {
   DEFAULT_SETTINGS,
   MAX_ACCOUNTS,
   type AccountMetadata,
+  type BackupHistoryEntry,
   type BackupQueueItem,
   type BackupSettings,
   type ConfirmState,
@@ -80,6 +81,43 @@ function resolveLegalRoute(): LegalDocType | null {
 
 const STORAGE_SETTINGS_KEY = 'vaultpool_settings_v1';
 const STORAGE_ACCOUNTS_KEY = 'vaultpool_accounts_meta_v1';
+const STORAGE_TAB_KEY = 'vaultpool_last_tab_v1';
+const STORAGE_HISTORY_KEY = 'vaultpool_history_v1';
+const STORAGE_GALLERY_CACHE_KEY = 'vaultpool_gallery_cache_v1';
+
+function loadSavedTab(): TabId {
+  try {
+    const raw = localStorage.getItem(STORAGE_TAB_KEY);
+    if (raw === 'dashboard' || raw === 'backup' || raw === 'accounts' || raw === 'gallery') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'dashboard';
+}
+
+function loadSavedHistory(): BackupHistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 200) : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadSavedGalleryCache(): DriveMediaItem[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_GALLERY_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 120) : [];
+  } catch {
+    return [];
+  }
+}
 
 function loadSavedSettings(): BackupSettings {
   try {
@@ -128,7 +166,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
-  const [activeTab, setActiveTab] = useState<TabId>('dashboard');
+  const [activeTab, setActiveTab] = useState<TabId>(loadSavedTab);
   const [settings, setSettings] = useState<BackupSettings>(loadSavedSettings);
   const [accounts, setAccounts] = useState<ConnectedAccount[]>(() =>
     loadSavedAccountsMeta().map((meta) => ({
@@ -137,10 +175,11 @@ export default function App() {
     }))
   );
   const [queue, setQueue] = useState<BackupQueueItem[]>([]);
+  const [history, setHistory] = useState<BackupHistoryEntry[]>(loadSavedHistory);
   const [isPaused, setIsPaused] = useState(false);
 
   const [isRefreshingQuotas, setIsRefreshingQuotas] = useState(false);
-  const [galleryItems, setGalleryItems] = useState<DriveMediaItem[]>([]);
+  const [galleryItems, setGalleryItems] = useState<DriveMediaItem[]>(loadSavedGalleryCache);
   const [isGalleryLoading, setIsGalleryLoading] = useState(false);
   const [galleryError, setGalleryError] = useState<string | null>(null);
 
@@ -167,6 +206,33 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [settings]);
+
+  // Remember last active tab so reopening VaultPool resumes right where you left off
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_TAB_KEY, activeTab);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [activeTab]);
+
+  // Persist backup history log (no tokens stored)
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(history.slice(0, 200)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [history]);
+
+  // Persist cached gallery metadata for instant startup display
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_GALLERY_CACHE_KEY, JSON.stringify(galleryItems.slice(0, 120)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [galleryItems]);
 
   // Persist non-secret account metadata ONLY (never access tokens)
   useEffect(() => {
@@ -272,8 +338,7 @@ export default function App() {
   const fetchLiveGallery = useCallback(async () => {
     const activeAccounts = accounts.filter((a) => hasAccountToken(a.email));
     if (activeAccounts.length === 0) {
-      setGalleryItems([]);
-      setGalleryError('Connect or reconnect at least one Google account to browse Drive media.');
+      setGalleryError('Showing last saved items. Reconnect at least one Google account to refresh live media.');
       return;
     }
 
@@ -728,6 +793,21 @@ export default function App() {
             uploaded = true;
             batchCompletedRef.current += 1;
 
+            setHistory((prev) => [
+              {
+                id: `${nextItem.id}-${Date.now()}`,
+                name: nextItem.name,
+                size: nextItem.size,
+                kind: nextItem.kind,
+                accountEmail: account.email,
+                status: 'completed',
+                driveFileId: result.id,
+                driveWebViewLink: result.webViewLink,
+                timestamp: Date.now(),
+              },
+              ...prev.slice(0, 199),
+            ]);
+
             setQueue((prev) => {
               const updated = prev.map((q) =>
                 q.id === nextItem.id
@@ -810,6 +890,20 @@ export default function App() {
               continue;
             }
 
+            const failMsg = err instanceof Error ? err.message : 'Upload failed.';
+            setHistory((prev) => [
+              {
+                id: `${nextItem.id}-fail-${Date.now()}`,
+                name: nextItem.name,
+                size: nextItem.size,
+                kind: nextItem.kind,
+                accountEmail: account.email,
+                status: 'failed',
+                errorMessage: failMsg,
+                timestamp: Date.now(),
+              },
+              ...prev.slice(0, 199),
+            ]);
             setQueue((prev) =>
               prev.map((q) =>
                 q.id === nextItem.id
@@ -817,7 +911,7 @@ export default function App() {
                       ...q,
                       status: 'failed',
                       speedBps: 0,
-                      errorMessage: err instanceof Error ? err.message : 'Upload failed.',
+                      errorMessage: failMsg,
                     }
                   : q
               )
@@ -1189,6 +1283,7 @@ export default function App() {
             {activeTab === 'backup' && (
               <BackupQueueTab
                 queue={queue}
+                history={history}
                 settings={settings}
                 isPaused={isPaused}
                 conditions={conditions}
@@ -1204,6 +1299,16 @@ export default function App() {
                 onRetryAllFailed={handleRetryAllFailed}
                 onRemoveItem={handleRemoveQueueItem}
                 onClearCompleted={handleClearCompleted}
+                onClearHistory={() => {
+                  setConfirmState({
+                    title: 'Clear saved backup history?',
+                    description:
+                      'This only clears the local log on this device. Your uploaded files inside Google Drive stay untouched.',
+                    confirmLabel: 'Clear History',
+                    destructive: false,
+                    onConfirm: () => setHistory([]),
+                  });
+                }}
                 onEnableNotifications={handleEnableNotifications}
                 onTestNotification={handleTestNotification}
               />
