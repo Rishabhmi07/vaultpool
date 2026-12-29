@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#1D4ED8"/>
+  <rect x="44" y="44" width="424" height="424" rx="84" fill="#1E40AF" fill-opacity="0.35"/>
+  <!-- Three stacked storage pool layers -->
+  <path d="M256 128L384 196L256 264L128 196L256 128Z" fill="#FFFFFF"/>
+  <path d="M128 256L256 324L384 256" stroke="#DBEAFE" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M128 318L256 386L384 318" stroke="#93C5FD" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Subtle upward sync arrow accent inside top diamond -->
+  <path d="M256 164V224M256 164L230 190M256 164L282 190" stroke="#1D4ED8" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

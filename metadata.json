@@ -1,0 +1,6 @@
+{
+  "name": "VaultPool",
+  "description": "Multi-account Google Drive photo and video backup dashboard with automatic storage failover across up to 5 Google accounts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
